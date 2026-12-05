@@ -4,7 +4,9 @@
 <script>window.__PUBLIC = true;</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>ペトリウム Petrium 試作</title>
+<title>ペトリウム-試作版-</title>
+<meta name="apple-mobile-web-app-title" content="ペトリウム-試作版-">
+<meta name="application-name" content="ペトリウム-試作版-">
 <style>
   :root {
     --ink: #1f2e36;
@@ -668,6 +670,7 @@
   #result .rsub, #ask .rsub, #pauseMenu .rsub { background: #fff; color: var(--ink); border: 1px solid rgba(31,46,54,0.25); }
   /* ゴール・ゲームオーバーの演出中：ペトリ以外のUIをうっすら消す */
   body.cine #side, body.cine #tools, body.cine #rotBar, body.cine #liquid, body.cine #banner, body.cine #hintPersp, body.cine #log, body.cine #roster, body.cine #unitBar, body.cine #info, body.cine #toast, body.cine #btnHome, body.cine #btnPin, body.cine #btnSponge { opacity: 0 !important; pointer-events: none !important; transition: opacity 0.8s ease !important; }
+  #askMsg { white-space: pre-line; }
   #petriNo { position: fixed; left: 50%; top: 42%; translate: -50% -50%; z-index: 70; pointer-events: none; font: 800 64px/1 var(--font, system-ui); color: #fff; letter-spacing: 0.04em; opacity: 0; text-align: center; text-shadow: 0 1px 0 rgba(15,25,32,0.55), 0 2px 5px rgba(15,25,32,0.45); }   /* 白い文字に浅い影：器の色が暗くても明るくても読める */
   #petriNo small { display: block; font-size: 15px; letter-spacing: 0.4em; margin-bottom: 6px; color: #fff; }
   #petriNo.show { animation: petriNo 1.3s ease both; }
@@ -1079,6 +1082,12 @@
       <p class="setNote">ズーム・パン・ペトリの回転角度を保存します。<br>「はじめる」と新しいペトリのたびに、この表示で始まります。</p>
       <div class="btnrow"><button class="btn" id="btnHomeSave">今の表示を初期表示にする</button><button class="btn" id="btnHomeClear">初期表示を消す</button></div>
       <p class="setNote" id="homeNote"></p>
+    </fieldset>
+    <fieldset>
+      <legend>データ</legend>
+      <p class="setNote">バックアップは、遊びの続き・進み具合・設定を1つのファイル（JSON）にまとめます。<br>スマホでは共有の画面が開くので、「ファイルに保存」などを選んでください。<br>パソコンでは、そのままダウンロードされます。</p>
+      <div class="btnrow"><button class="btn" id="btnBackup">バックアップを保存</button><button class="btn" id="btnWipe">データを消去してタイトルへ</button></div>
+      <p class="setNote" id="dataNote"></p>
     </fieldset>
     <fieldset>
       <legend>元に戻す</legend>
@@ -6615,7 +6624,7 @@ if (typeof module !== 'undefined') module.exports = Sim;
   // 進み具合（初回の流れの解放・強制イベント・見たギミック）。ゲームの保存とは別に持つ（ゲームを最初からやり直しても消えない）
   const PROG_KEY = 'petrium.progress.v1';
   const progress = (() => { try { return Object.assign({ allOpen: false, qDone: false, seen: [] }, JSON.parse(localStorage.getItem(PROG_KEY) || '{}')); } catch (e) { return { allOpen: false, qDone: false, seen: [] }; } })();
-  const saveProgress = () => { if (MOV) return; try { localStorage.setItem(PROG_KEY, JSON.stringify(progress)); } catch (e) { /* 何もしない */ } };
+  const saveProgress = () => { if (MOV || dataWiped) return; try { localStorage.setItem(PROG_KEY, JSON.stringify(progress)); } catch (e) { /* 何もしない */ } };
   S = M.create(MOV ? { level: 1, seed: 11 } : {});
   if (!MOV) S.prog = progress;
   let restored = false;
@@ -6640,9 +6649,9 @@ if (typeof module !== 'undefined') module.exports = Sim;
       return v;
     });
   }
-  let saveOk = true;
+  let saveOk = true, dataWiped = false;                              // dataWiped：データを消去したあとは、閉じる前の保存もしない
   function saveGame() {
-    if (!saveOk || catching || MOV) return;
+    if (!saveOk || catching || MOV || dataWiped) return;
     try { localStorage.setItem(SAVE_KEY, serialize(S)); } catch (e) { saveOk = false; }
   }
   if (!MOV) try {
@@ -10569,6 +10578,36 @@ if (typeof module !== 'undefined') module.exports = Sim;
   $('#optElec').addEventListener('change', ev => { settings.elec = ev.target.checked; saveSettings(); applyGimmicks(); });
   $('#optFire').addEventListener('change', ev => { settings.fire = ev.target.checked; saveSettings(); applyGimmicks(); });
   $('#btnResetView').addEventListener('click', () => applyView(homeView(), true));
+  // データ：バックアップ（JSON）と、消去してタイトルへ
+  const DATA_KEYS = [SAVE_KEY, PROG_KEY, STORE_KEY, 'petrium.player.v1'];   // 遊びの続き・進み具合・設定・遊び方の記録
+  const WIPE_KEYS = [SAVE_KEY, PROG_KEY, 'petrium.player.v1'];              // 消去：設定は残す（設定は「設定をすべて初期化」で戻せる）
+  $('#btnBackup').addEventListener('click', async () => {
+    saveGame();                                                       // 今の続きも入れる
+    const data = {}; for (const k of DATA_KEYS) { try { const v = localStorage.getItem(k); if (v !== null) data[k] = v; } catch (e) { /* 何もしない */ } }
+    const d = new Date(), p2 = n => String(n).padStart(2, '0');
+    const name = `petrium-backup-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.json`;
+    const json = JSON.stringify({ app: 'petrium', kind: 'backup', version: 1, createdAt: d.toISOString(), data }, null, 2);
+    const file = new File([json], name, { type: 'application/json' });
+    const note = $('#dataNote');
+    const touch = isMob() || matchMedia('(pointer: coarse)').matches;
+    if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {   // スマホ：共有の画面で、保存先をえらんでもらう
+      try { await navigator.share({ files: [file], title: name }); note.textContent = `バックアップを作りました（${name}）。`; }
+      catch (e) { note.textContent = e && e.name === 'AbortError' ? 'バックアップの保存をやめました。' : '共有の画面を開けませんでした。もう一度お試しください。'; }
+      return;
+    }
+    const url = URL.createObjectURL(file), a = document.createElement('a');   // パソコン（共有できないスマホも）：そのままダウンロード
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    note.textContent = `バックアップをダウンロードしました（${name}）。`;
+  });
+  $('#btnWipe').addEventListener('click', () => {
+    askConfirm('データを消去しますか？', '遊びの続き・進み具合（解放したギミックや見た説明など）・遊び方の記録が消えて、タイトルに戻ります。\n設定は残ります。\n消したデータは元に戻せません。\n必要なら、先にバックアップを保存してください。', '消去してタイトルへ').then(ok => {
+      if (!ok) return;
+      dataWiped = true; saveOk = false;
+      for (const k of WIPE_KEYS) { try { localStorage.removeItem(k); } catch (e) { /* 何もしない */ } }
+      location.reload();
+    });
+  });
   $('#btnResetSettings').addEventListener('click', () => {
     Object.assign(settings, DEF_SETTINGS); saveSettings();
     applyGimmicks();
@@ -13070,7 +13109,7 @@ if (typeof module !== 'undefined') module.exports = Sim;
    * 手助けが少ない・効いていないときは、検体Pが自分から頑張る（頑張り度を高めに保つ）。 */
   const PLAYER_KEY = 'petrium.player.v1';
   const player = (() => { try { return Object.assign({ games: 0, petris: 0, recent: [], gameHist: [], fb: 0.7 }, JSON.parse(localStorage.getItem(PLAYER_KEY) || '{}')); } catch (e) { return { games: 0, petris: 0, recent: [], gameHist: [], fb: 0.7 }; } })();
-  const savePlayer = () => { if (MOV) return; try { localStorage.setItem(PLAYER_KEY, JSON.stringify(player)); } catch (e) { /* 何もしない */ } };
+  const savePlayer = () => { if (MOV || dataWiped) return; try { localStorage.setItem(PLAYER_KEY, JSON.stringify(player)); } catch (e) { /* 何もしない */ } };
   function balanceView() {
     const beginner = clamp(1 - player.games / 6, 0, 1);
     const rec = player.recent.slice(-6);
